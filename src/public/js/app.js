@@ -3,7 +3,8 @@ const $$ = (sel) => document.querySelectorAll(sel);
 
 const state = {
   category: 'all',
-  minScore: 45,
+  feedSource: 'all',
+  minScore: 28,
   query: '',
   allTweets: [],
   meta: null,
@@ -13,6 +14,8 @@ const state = {
   requestId: 0,
 };
 
+const FEED_LABELS = { hackernews: 'HN', reddit: 'Reddit', news: '新闻', x: 'X' };
+
 const CATEGORY_COLORS = {
   stocks: '#00ba7c',
   tech: '#1d9bf0',
@@ -20,19 +23,80 @@ const CATEGORY_COLORS = {
   finance: '#ffd400',
   ai: '#7856ff',
   product: '#f91880',
-  other: '#8b98a5',
+  other: '#71767b',
+};
+
+const AVATAR_COLORS = ['#1d9bf0', '#7856ff', '#f91880', '#ff7a00', '#00ba7c', '#794bc4', '#e0245e', '#17bf63'];
+
+const ICONS = {
+  reply: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M1.751 10c0-4.42 3.584-8 8.005-8h4.366c4.49 0 8.129 3.64 8.129 8.13 0 2.96-1.607 5.68-4.196 7.11l-8.054 4.46v-3.69h-.067c-4.49.1-8.183-3.51-8.183-8.01zm8.005-6c-3.317 0-6.005 2.69-6.005 6 0 3.37 2.77 6.08 6.138 6.01l.351-.01h1.761v2.3l5.087-2.81c1.951-1.08 3.163-3.13 3.163-5.36 0-3.39-2.744-6.13-6.129-6.13H9.756z"/></svg>',
+  retweet: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M4.5 3.88l4.432 4.14-1.364 1.46L5.5 7.55V16c0 1.1.896 2 2 2H13v2H7.5c-2.209 0-4-1.79-4-4V7.55L1.432 9.48.068 8.02 4.5 3.88zM16.5 6H11V4h5.5c2.209 0 4 1.79 4 4v8.45l2.068-1.93 1.364 1.46-4.432 4.14-4.432-4.14 1.364-1.46 2.068 1.93V8c0-1.1-.896-2-2-2z"/></svg>',
+  like: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 21.638h-.014C9.403 21.59 1.95 14.856 1.95 8.478c0-3.064 2.525-5.754 5.403-5.754 2.29 0 3.83 1.58 4.646 2.73.814-1.148 2.354-2.73 4.645-2.73 2.88 0 5.404 2.69 5.404 5.755 0 6.376-7.454 13.11-10.037 13.157H12z"/></svg>',
+  share: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.59l5.7 5.7-1.41 1.42L13 6.41V16h-2V6.41l-3.29 3.3-1.42-1.42L12 2.59zM21 15l-.02 3.51c0 1.38-1.12 2.49-2.5 2.49H5.5C4.11 21 3 19.88 3 18.5V15h2v3.5c0 .28.22.5.5.5h12.98c.28 0 .5-.22.5-.5L19 15h2z"/></svg>',
+  verified: '<svg viewBox="0 0 22 22" width="18" height="18"><path fill="currentColor" d="M20.396 11c-.018-.646-.215-1.279-.57-1.836-.354-.557-.852-1.017-1.438-1.328-.586-.312-1.247-.471-1.916-.462-.669.009-1.326.185-1.902.512-.576.327-1.047.794-1.366 1.348-.319.554-.478 1.186-.461 1.826.017.64.215 1.272.57 1.829.354.556.852 1.016 1.438 1.327.586.312 1.247.471 1.916.462.669-.009 1.326-.185 1.902-.512.576-.327 1.047-.794 1.366-1.348.319-.554.478-1.186.461-1.826zM9.001 14.001l-3.5-3.5 1.41-1.41 2.09 2.09 4.59-4.59 1.41 1.41-6 6z"/></svg>',
 };
 
 function getFilteredTweets() {
-  if (state.category === 'all') return state.allTweets;
-  return state.allTweets.filter((t) => t.category.id === state.category);
+  let list = state.allTweets;
+  if (state.feedSource !== 'all') {
+    list = list.filter((t) => t.feedSource === state.feedSource);
+  }
+  if (state.category !== 'all') {
+    list = list.filter((t) => t.category.id === state.category);
+  }
+  return list;
+}
+
+function avatarColor(username) {
+  let hash = 0;
+  const s = username || 'user';
+  for (let i = 0; i < s.length; i++) hash = s.charCodeAt(i) + ((hash << 5) - hash);
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+}
+
+function normalizeAuthor(tweet) {
+  const src = tweet.feedSource;
+  const a = tweet.author || {};
+  if (src === 'hackernews') {
+    return {
+      name: a.name || `HN · ${a.username}`,
+      handle: a.username || 'hn',
+      verified: false,
+    };
+  }
+  if (src === 'reddit') {
+    return {
+      name: a.name || `r/${a.username}`,
+      handle: a.username || 'reddit',
+      verified: false,
+    };
+  }
+  if (src === 'news') {
+    return {
+      name: a.name || '新闻',
+      handle: 'news',
+      verified: false,
+    };
+  }
+  return {
+    name: a.name || a.username || '用户',
+    handle: a.username || 'user',
+    verified: Boolean(a.verified),
+  };
+}
+
+function formatCount(n) {
+  const num = Number(n) || 0;
+  if (num >= 1000000) return `${(num / 1000000).toFixed(1)}M`;
+  if (num >= 1000) return `${(num / 1000).toFixed(1)}K`;
+  return String(num);
 }
 
 function linkify(text) {
-  return text.replace(
-    /(https?:\/\/[^\s]+)/g,
-    '<a href="$1" target="_blank" rel="noopener">$1</a>'
-  );
+  return (text || '')
+    .replace(/@([A-Za-z0-9_]{1,15})/g, '<a href="https://x.com/$1" target="_blank" rel="noopener">@$1</a>')
+    .replace(/#([\w\u4e00-\u9fff]+)/g, '<a href="https://x.com/hashtag/$1" target="_blank" rel="noopener">#$1</a>')
+    .replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
 }
 
 function formatTime(iso) {
@@ -40,60 +104,101 @@ function formatTime(iso) {
   const now = new Date();
   const diff = (now - d) / 1000;
   if (diff < 60) return '刚刚';
-  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
-  return d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  if (diff < 3600) return `${Math.floor(diff / 60)}分钟`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}小时`;
+  if (diff < 86400 * 7) return `${Math.floor(diff / 86400)}天`;
+  return d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' });
 }
 
 function formatUpdated(iso) {
   if (!iso) return '';
   const d = new Date(iso);
-  return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+}
+
+function escapeHtml(str) {
+  return (str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function needsTranslationClient(text) {
+  const sample = (text || '').slice(0, 400);
+  const cjk = (sample.match(/[\u4e00-\u9fff]/g) || []).length;
+  const len = sample.replace(/\s+/g, '').length;
+  return len > 8 && cjk / len < 0.2;
+}
+
+function renderTranslationBlock(tweet) {
+  if (tweet.textZh) {
+    const fromLabel = tweet.translateFromLabel || tweet.translateFrom || '外语';
+    return `
+      <div class="post-translate" data-translate-id="${tweet.id}">
+        <div class="post-translate-body">${linkify(escapeHtml(tweet.textZh))}</div>
+        <div class="post-translate-meta">
+          <span class="translate-from">翻译自 ${escapeHtml(fromLabel)}</span>
+          <button type="button" class="btn-toggle-original" data-id="${tweet.id}">隐藏原文</button>
+        </div>
+      </div>`;
+  }
+  if (needsTranslationClient(tweet.text)) {
+    return `
+      <div class="post-translate post-translate-pending" data-translate-id="${tweet.id}">
+        <span class="translate-status">正在翻译…</span>
+      </div>`;
+  }
+  return '';
 }
 
 function renderTweet(tweet, isNew) {
-  const scoreClass = tweet.infoScore >= 70 ? 'high' : '';
-  const catColor = CATEGORY_COLORS[tweet.category.id] || CATEGORY_COLORS.other;
-  const initial = (tweet.author.name || tweet.author.username || '?')[0].toUpperCase();
-  const newBadge = isNew ? '<span class="new-badge">新</span>' : '';
-
-  const reasons = (tweet.scoreReasons || [])
-    .map((r) => `<span class="reason-chip">${r}</span>`)
-    .join('');
-
+  const author = normalizeAuthor(tweet);
+  const initial = (author.name || '?')[0].toUpperCase();
+  const color = avatarColor(author.handle);
   const metrics = tweet.public_metrics || {};
   const url = tweet.url || '#';
+  const catColor = CATEGORY_COLORS[tweet.category?.id] || CATEGORY_COLORS.other;
+  const scoreClass = tweet.infoScore >= 70 ? 'high' : '';
+  const src = tweet.feedSource || 'x';
+  const srcLabel = FEED_LABELS[src] || src;
+  const verified = author.verified ? `<span class="post-verified">${ICONS.verified}</span>` : '';
+  const newDot = isNew ? '<span class="post-new-dot" title="新"></span>' : '';
+
+  const reasons = (tweet.scoreReasons || [])
+    .slice(0, 3)
+    .map((r) => `<span class="meta-chip">${escapeHtml(r)}</span>`)
+    .join('');
+
+  const textHtml = linkify(escapeHtml(tweet.text));
+  const transHtml = renderTranslationBlock(tweet);
+  const originalClass = tweet.textZh ? 'post-text post-text-original' : 'post-text';
 
   return `
-    <article class="card${isNew ? ' card-new' : ''}" data-id="${tweet.id}">
-      <div class="card-header">
-        <div class="author">
-          <div class="avatar">${initial}</div>
-          <div class="author-info">
-            <span class="author-name">
-              ${tweet.author.name || tweet.author.username}
-              ${tweet.author.verified ? '<span class="verified">✓</span>' : ''}
-              ${newBadge}
-            </span>
-            <span class="author-handle">@${tweet.author.username}</span>
-          </div>
+    <article class="post${isNew ? ' post-new' : ''}" data-id="${tweet.id}" data-url="${escapeHtml(url)}">
+      <div class="post-avatar" style="background:${color}">${initial}</div>
+      <div class="post-body">
+        <div class="post-header">
+          <span class="post-name">${escapeHtml(author.name)}</span>
+          ${verified}
+          <span class="post-handle">@${escapeHtml(author.handle)}</span>
+          <span class="post-dot">·</span>
+          <span class="post-time">${formatTime(tweet.created_at)}</span>
+          <span class="post-source post-source-${src === 'hackernews' ? 'hn' : src}">${srcLabel}</span>
+          ${newDot}
         </div>
-        <div class="card-meta">
-          <span class="score-badge ${scoreClass}">信息分 ${tweet.infoScore}</span>
-          <span class="category-tag" style="background:${catColor}22;color:${catColor}">${tweet.category.label}</span>
+        <div class="${originalClass}">${textHtml}</div>
+        ${transHtml}
+        <div class="post-actions">
+          <span class="action-btn action-reply">${ICONS.reply}<span>${formatCount(metrics.reply_count)}</span></span>
+          <span class="action-btn action-retweet">${ICONS.retweet}<span>${formatCount(metrics.retweet_count)}</span></span>
+          <span class="action-btn action-like">${ICONS.like}<span>${formatCount(metrics.like_count)}</span></span>
+          ${url !== '#' ? `<a class="action-btn action-share" href="${escapeHtml(url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ICONS.share}</a>` : ''}
         </div>
-      </div>
-      <p class="card-text">${linkify(tweet.text)}</p>
-      ${reasons ? `<div class="reasons">${reasons}</div>` : ''}
-      <div class="card-footer">
-        <div class="metrics">
-          <span>♥ ${metrics.like_count || 0}</span>
-          <span>↻ ${metrics.retweet_count || 0}</span>
-          <span>💬 ${metrics.reply_count || 0}</span>
-        </div>
-        <div>
-          <span>${formatTime(tweet.created_at)}</span>
-          ${url !== '#' ? ` · <a class="external-link" href="${url}" target="_blank" rel="noopener">查看原文</a>` : ''}
+        <div class="post-meta">
+          <span class="meta-chip meta-score ${scoreClass}">${tweet.infoScore} 分</span>
+          <span class="meta-chip meta-category" style="color:${catColor}">${escapeHtml(tweet.category?.label || '')}</span>
+          ${reasons}
         </div>
       </div>
     </article>
@@ -105,20 +210,19 @@ function updateSourceBadge(meta) {
   const banner = $('#demoBanner');
   if (!badge || !meta) return;
 
-  if (meta.hasApiKey && meta.source === 'api') {
-    const mins = Math.round((meta.pollIntervalSec || 180) / 60);
-    badge.textContent = `实时 · 每${mins}分钟更新`;
+  if (meta.source === 'feeds') {
+    const bd = meta.breakdown;
+    const parts = bd ? `HN ${bd.hackernews || 0} · Reddit ${bd.reddit || 0} · 新闻 ${bd.news || 0} · X ${bd.x || 0}` : '';
+    badge.textContent = parts || '多源实时';
     badge.className = 'source-badge api';
     if (banner) banner.classList.add('hidden');
   } else if (meta.source === 'demo') {
-    badge.textContent = '演示模式';
+    badge.textContent = '离线演示';
     badge.className = 'source-badge warn';
-    badge.title = meta.fallbackReason || '';
     if (banner) banner.classList.remove('hidden');
   } else {
-    badge.textContent = '未连接 API';
-    badge.className = 'source-badge warn';
-    if (banner) banner.classList.add('hidden');
+    badge.textContent = '加载中';
+    badge.className = 'source-badge';
   }
 }
 
@@ -148,13 +252,25 @@ function showToast(msg) {
 function updateLastRefreshed(iso, newCount) {
   const el = $('#lastUpdated');
   if (!el) return;
-  let text = iso ? `更新于 ${formatUpdated(iso)}` : '';
-  if (newCount > 0) text += ` · +${newCount} 条新内容`;
+  let text = iso ? formatUpdated(iso) : '';
+  if (newCount > 0) text += ` +${newCount}`;
   el.textContent = text;
 }
 
-function setActiveTab(id) {
-  $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.category === id));
+function setActiveTab(selector, attr, id) {
+  $$(selector).forEach((t) => t.classList.toggle('active', t.dataset[attr] === id));
+}
+
+function selectFeedSource(id) {
+  state.feedSource = id;
+  setActiveTab('.tab-source', 'feed', id);
+  renderFeed(false);
+}
+
+function selectCategory(id) {
+  state.category = id;
+  setActiveTab('#categoryTabs .tab', 'category', id);
+  renderFeed(false);
 }
 
 function renderFeed(highlightNew = false) {
@@ -162,7 +278,7 @@ function renderFeed(highlightNew = false) {
   const tweets = getFilteredTweets();
 
   if (tweets.length === 0) {
-    feed.innerHTML = '<div class="empty">该分类下暂无内容，试试其他分类或降低信息分</div>';
+    feed.innerHTML = '<div class="empty">暂无内容，试试切换来源/分类，或降低信息分</div>';
     return;
   }
 
@@ -176,6 +292,91 @@ function renderFeed(highlightNew = false) {
   feed.innerHTML = tweets
     .map((t) => renderTweet(t, highlightNew && newIds.has(t.id)))
     .join('');
+
+  autoTranslateMissing();
+}
+
+function bindPostClicks() {
+  $('#feed').addEventListener('click', (e) => {
+    const toggle = e.target.closest('.btn-toggle-original');
+    if (toggle) {
+      e.stopPropagation();
+      const post = toggle.closest('.post');
+      const original = post?.querySelector('.post-text-original');
+      if (!original) return;
+      const hidden = original.classList.toggle('is-hidden');
+      toggle.textContent = hidden ? '显示原文' : '隐藏原文';
+      return;
+    }
+
+    const post = e.target.closest('.post');
+    if (!post || e.target.closest('a') || e.target.closest('button')) return;
+    const url = post.dataset.url;
+    if (url && url !== '#') window.open(url, '_blank', 'noopener');
+  });
+}
+
+const translateQueue = new Set();
+
+async function fetchTranslation(text) {
+  const res = await fetch(`api/translate?text=${encodeURIComponent(text.slice(0, 480))}`, { cache: 'no-store' });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+function patchPostTranslation(tweet) {
+  const post = document.querySelector(`.post[data-id="${tweet.id}"]`);
+  if (!post) return;
+
+  const pending = post.querySelector('.post-translate-pending');
+  if (pending) pending.remove();
+
+  if (!tweet.textZh) return;
+
+  const textEl = post.querySelector('.post-text');
+  if (textEl) textEl.classList.add('post-text-original');
+
+  const block = document.createElement('div');
+  block.className = 'post-translate';
+  block.dataset.translateId = tweet.id;
+  const fromLabel = tweet.translateFromLabel || tweet.translateFrom || '外语';
+  block.innerHTML = `
+    <div class="post-translate-body">${linkify(escapeHtml(tweet.textZh))}</div>
+    <div class="post-translate-meta">
+      <span class="translate-from">翻译自 ${escapeHtml(fromLabel)}</span>
+      <button type="button" class="btn-toggle-original" data-id="${tweet.id}">隐藏原文</button>
+    </div>`;
+  const anchor = post.querySelector('.post-actions');
+  if (anchor) post.querySelector('.post-body').insertBefore(block, anchor);
+}
+
+async function autoTranslateMissing() {
+  const tweets = getFilteredTweets().filter(
+    (t) => !t.textZh && needsTranslationClient(t.text) && !translateQueue.has(t.id)
+  );
+
+  for (const t of tweets.slice(0, 40)) {
+    translateQueue.add(t.id);
+    try {
+      const data = await fetchTranslation(t.text);
+      if (data?.textZh) {
+        const item = state.allTweets.find((x) => x.id === t.id);
+        if (item) {
+          item.textZh = data.textZh;
+          item.translateFrom = data.translateFrom;
+          item.translateFromLabel = data.translateFromLabel;
+          patchPostTranslation(item);
+        }
+      } else {
+        const pending = document.querySelector(`.post-translate-pending[data-translate-id="${t.id}"]`);
+        if (pending) pending.remove();
+      }
+    } catch {
+      const pending = document.querySelector(`.post-translate-pending[data-translate-id="${t.id}"]`);
+      if (pending) pending.remove();
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
 }
 
 function schedulePoll() {
@@ -191,9 +392,7 @@ async function fetchTweets({ silent = false, resetSeen = false, incremental = fa
   const refreshBtn = $('#refreshBtn');
 
   if (!silent) {
-    btn.disabled = true;
-    refreshBtn.disabled = true;
-    feed.innerHTML = '<div class="loading">正在获取最新信息…</div>';
+    feed.innerHTML = '<div class="loading">正在拉取并过滤内容，约需 30–60 秒…</div>';
   }
 
   if (resetSeen) state.seenIds.clear();
@@ -204,6 +403,7 @@ async function fetchTweets({ silent = false, resetSeen = false, incremental = fa
     const data = await window.XClientApi.fetchTweets({
       q: state.query,
       minScore: state.minScore,
+      limit: 200,
       since_id: sinceId || '',
     });
 
@@ -233,9 +433,9 @@ async function fetchTweets({ silent = false, resetSeen = false, incremental = fa
     updateLastRefreshed(state.meta.updatedAt, newCount);
 
     if (newCount > 0) {
-      showToast(`发现 ${newCount} 条新内容`);
+      showToast(`${newCount} 条新内容`);
     } else if (!silent) {
-      showToast('已刷新，暂无新内容');
+      showToast('已刷新');
     }
 
     const hadSeen = state.seenIds.size > 0;
@@ -246,8 +446,12 @@ async function fetchTweets({ silent = false, resetSeen = false, incremental = fa
     schedulePoll();
   } catch (err) {
     if (reqId !== state.requestId) return;
+    updateSourceBadge({ source: 'error', hasApiKey: false });
     if (!silent) {
-      feed.innerHTML = `<div class="error">${err.message}</div>`;
+      feed.innerHTML = `<div class="error">
+        <strong>无法获取数据</strong>
+        ${escapeHtml(err.message)}
+      </div>`;
     }
   } finally {
     if (reqId === state.requestId) {
@@ -255,12 +459,6 @@ async function fetchTweets({ silent = false, resetSeen = false, incremental = fa
       refreshBtn.disabled = false;
     }
   }
-}
-
-function selectCategory(id) {
-  state.category = id;
-  setActiveTab(id);
-  renderFeed(false);
 }
 
 async function loadCategories() {
@@ -282,10 +480,18 @@ function init() {
   const scoreValue = $('#scoreValue');
   const queryInput = $('#queryInput');
 
+  bindPostClicks();
+
   $('#categoryTabs').addEventListener('click', (e) => {
-    const btn = e.target.closest('.tab');
+    const btn = e.target.closest('[data-category]');
     if (!btn) return;
     selectCategory(btn.dataset.category);
+  });
+
+  $('#sourceTabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-feed]');
+    if (!btn) return;
+    selectFeedSource(btn.dataset.feed);
   });
 
   slider.addEventListener('input', () => {

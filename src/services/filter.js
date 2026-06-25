@@ -37,8 +37,9 @@ function scoreTweet(tweet) {
   let score = 30;
 
   const wc = wordCount(text);
+  const isHeadline = tweet.feedSource && tweet.feedSource !== 'x';
   if (wc < 8) {
-    score -= 25;
+    score -= isHeadline ? 10 : 25;
     reasons.push('内容过短');
   } else if (wc >= 20 && wc <= 120) {
     score += 15;

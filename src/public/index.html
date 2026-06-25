@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>X 信息过滤器</title>
+  <title>信息过滤器</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -14,36 +14,46 @@
     <header class="header">
       <div class="header-inner">
         <div class="brand">
-          <span class="logo">𝕏</span>
-          <div>
-            <h1>X 信息过滤器</h1>
-            <p class="subtitle">过滤低信息噪音，聚焦高价值内容</p>
-          </div>
+          <svg class="brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+          <h1>信息过滤器</h1>
         </div>
         <div class="header-actions">
           <span class="last-updated" id="lastUpdated"></span>
-          <button class="btn-refresh" id="refreshBtn" title="刷新">↻ 刷新</button>
-          <div class="source-badge" id="sourceBadge">加载中…</div>
+          <button class="btn-icon" id="refreshBtn" title="刷新" aria-label="刷新">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+          </button>
         </div>
+      </div>
+      <div class="status-bar">
+        <span class="source-badge" id="sourceBadge">加载中…</span>
       </div>
     </header>
 
     <div class="demo-banner hidden" id="demoBanner">
-      当前为演示模式，内容不会实时更新。请在 Render 部署并配置 <code>X_BEARER_TOKEN</code> 以获取 X 实时数据。
+      当前为离线演示模式。部署后可获取 HN · Reddit · 新闻 · X 实时内容。
     </div>
 
     <section class="controls">
-      <div class="control-row">
-        <label class="field">
-          <span>搜索关键词（可选，留空自动抓取多领域）</span>
-          <input type="text" id="queryInput" placeholder="留空 = AI / 创业 / 股票 / 技术 自动更新" />
+      <div class="search-bar">
+        <svg viewBox="0 0 24 24" width="18" height="18" class="search-icon"><path fill="currentColor" d="M10.25 3.75c-3.59 0-6.5 2.91-6.5 6.5s2.91 6.5 6.5 6.5c1.795 0 3.419-.726 4.596-1.904 1.178-1.177 1.904-2.801 1.904-4.596 0-3.59-2.91-6.5-6.5-6.5zm-8.5 6.5c0-4.694 3.806-8.5 8.5-8.5s8.5 3.806 8.5 8.5c0 1.986-.682 3.815-1.824 5.262l4.781 4.781-1.414 1.414-4.781-4.781A8.462 8.462 0 0 1 10.25 18.25c-4.694 0-8.5-3.806-8.5-8.5z"/></svg>
+        <input type="text" id="queryInput" placeholder="搜索 AI、创业、股票…" />
+        <button class="btn-search" id="searchBtn">搜索</button>
+      </div>
+
+      <div class="filter-row">
+        <label class="score-filter">
+          <span>信息分 ≥</span>
+          <input type="range" id="scoreSlider" min="15" max="70" value="28" />
+          <output id="scoreValue">28</output>
         </label>
-        <label class="field field-sm">
-          <span>最低信息分</span>
-          <input type="range" id="scoreSlider" min="20" max="80" value="45" />
-          <output id="scoreValue">45</output>
-        </label>
-        <button class="btn-primary" id="searchBtn">搜索</button>
+      </div>
+
+      <div class="source-tabs" id="sourceTabs">
+        <button class="tab tab-source active" type="button" data-feed="all">全部</button>
+        <button class="tab tab-source" type="button" data-feed="x">X</button>
+        <button class="tab tab-source" type="button" data-feed="hackernews">HN</button>
+        <button class="tab tab-source" type="button" data-feed="reddit">Reddit</button>
+        <button class="tab tab-source" type="button" data-feed="news">新闻</button>
       </div>
 
       <div class="category-tabs" id="categoryTabs">
@@ -51,7 +61,7 @@
       </div>
     </section>
 
-    <main class="feed" id="feed">
+    <main class="timeline" id="feed">
       <div class="loading">正在加载…</div>
     </main>
   </div>

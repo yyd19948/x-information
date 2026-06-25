@@ -8,6 +8,10 @@ function processTweetsLocally({ minScore }) {
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 }
 
+function isStaticHost() {
+  return location.hostname.includes('github.io');
+}
+
 async function fetchFromServer(params) {
   const qs = new URLSearchParams({ ...params, _: Date.now() }).toString();
   const res = await fetch(`api/tweets?${qs}`, { cache: 'no-store' });
@@ -28,17 +32,21 @@ async function fetchTweets(params) {
   try {
     return await fetchFromServer({ ...params, category: 'all' });
   } catch (err) {
-    const tweets = processTweetsLocally(params);
-    return {
-      tweets,
-      meta: {
-        source: 'demo',
-        updatedAt: new Date().toISOString(),
-        hasApiKey: false,
-        pollIntervalSec: 180,
-        fallbackReason: err.message,
-      },
-    };
+    // 仅 GitHub Pages 等纯静态环境降级到演示数据
+    if (isStaticHost()) {
+      const tweets = processTweetsLocally(params);
+      return {
+        tweets,
+        meta: {
+          source: 'demo',
+          updatedAt: new Date().toISOString(),
+          hasApiKey: false,
+          pollIntervalSec: 180,
+          fallbackReason: err.message,
+        },
+      };
+    }
+    throw err;
   }
 }
 

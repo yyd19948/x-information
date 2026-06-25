@@ -8,11 +8,9 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 18
-      - key: X_BEARER_TOKEN
-        sync: false
       - key: MIN_SCORE
-        value: 45
+        value: 30
       - key: FETCH_LIMIT
-        value: 100
+        value: 200
       - key: POLL_INTERVAL_SEC
         value: 60
