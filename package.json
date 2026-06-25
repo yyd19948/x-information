@@ -1,0 +1,13 @@
+{
+  "name": "x-information-filter",
+  "version": "1.0.0",
+  "description": "Filter and categorize high-value posts from X (Twitter)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

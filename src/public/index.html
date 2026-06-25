@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>X 信息过滤器</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="header-inner">
+        <div class="brand">
+          <span class="logo">𝕏</span>
+          <div>
+            <h1>X 信息过滤器</h1>
+            <p class="subtitle">过滤低信息噪音，聚焦高价值内容</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <span class="last-updated" id="lastUpdated"></span>
+          <button class="btn-refresh" id="refreshBtn" title="刷新">↻ 刷新</button>
+          <div class="source-badge" id="sourceBadge">加载中…</div>
+        </div>
+      </div>
+    </header>
+
+    <div class="demo-banner hidden" id="demoBanner">
+      当前为演示模式，内容不会实时更新。请在 Render 部署并配置 <code>X_BEARER_TOKEN</code> 以获取 X 实时数据。
+    </div>
+
+    <section class="controls">
+      <div class="control-row">
+        <label class="field">
+          <span>搜索关键词（可选，留空自动抓取多领域）</span>
+          <input type="text" id="queryInput" placeholder="留空 = AI / 创业 / 股票 / 技术 自动更新" />
+        </label>
+        <label class="field field-sm">
+          <span>最低信息分</span>
+          <input type="range" id="scoreSlider" min="20" max="80" value="45" />
+          <output id="scoreValue">45</output>
+        </label>
+        <button class="btn-primary" id="searchBtn">搜索</button>
+      </div>
+
+      <div class="category-tabs" id="categoryTabs">
+        <button class="tab active" type="button" data-category="all">全部</button>
+      </div>
+    </section>
+
+    <main class="feed" id="feed">
+      <div class="loading">正在加载…</div>
+    </main>
+  </div>
+
+  <script src="js/engine/classifier.js"></script>
+  <script src="js/engine/filter.js"></script>
+  <script src="js/engine/demo-data.js"></script>
+  <script src="js/engine/client-api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
