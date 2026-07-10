@@ -79,6 +79,18 @@ function gqlUrl(queryId, operation, variables, features) {
   return `https://x.com/i/api/graphql/${queryId}/${operation}?${params}`;
 }
 
+function extractMedia(legacy) {
+  const media = legacy?.extended_entities?.media || legacy?.entities?.media || [];
+  return media
+    .map((item) => ({
+      type: item.type === 'video' || item.type === 'animated_gif' ? 'video' : 'photo',
+      url: item.media_url_https || item.media_url || null,
+      altText: item.ext_alt_text || '',
+    }))
+    .filter((item) => item.url && item.url.startsWith('https://'))
+    .slice(0, 4);
+}
+
 function parseTweetResult(result) {
   const tweet = result.tweet || result;
   const legacy = tweet.legacy;
@@ -118,6 +130,7 @@ function parseTweetResult(result) {
       reply_count: legacy.reply_count || 0,
     },
     url: `https://x.com/${username}/status/${id}`,
+    media: extractMedia(legacy),
     feedSource: 'x',
     xSource: 'foryou',
   };

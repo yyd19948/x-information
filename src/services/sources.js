@@ -68,6 +68,7 @@ function normalize(item) {
     created_at: item.created_at,
     public_metrics: item.public_metrics || {},
     url: item.url,
+    media: item.media || [],
     feedSource: item.feedSource,
   };
 }

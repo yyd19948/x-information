@@ -155,6 +155,21 @@ function renderTranslationBlock(tweet) {
   return '';
 }
 
+function renderMedia(tweet) {
+  const media = Array.isArray(tweet.media)
+    ? tweet.media.filter((item) => item?.url?.startsWith('https://')).slice(0, 4)
+    : [];
+  if (media.length === 0) return '';
+
+  const cells = media.map((item) => `
+    <a class="post-media-item" href="${escapeHtml(tweet.url || item.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">
+      <img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.altText || (item.type === 'video' ? '视频预览图' : '推文图片'))}" loading="lazy" />
+      ${item.type === 'video' ? '<span class="post-media-video">视频</span>' : ''}
+    </a>
+  `).join('');
+  return `<div class="post-media post-media-${media.length}">${cells}</div>`;
+}
+
 function renderTweet(tweet, isNew) {
   const author = normalizeAuthor(tweet);
   const initial = (author.name || '?')[0].toUpperCase();
@@ -175,6 +190,7 @@ function renderTweet(tweet, isNew) {
 
   const textHtml = linkify(escapeHtml(tweet.text));
   const transHtml = renderTranslationBlock(tweet);
+  const mediaHtml = renderMedia(tweet);
   const originalClass = tweet.textZh ? 'post-text post-text-original' : 'post-text';
 
   return `
@@ -191,6 +207,7 @@ function renderTweet(tweet, isNew) {
           ${newDot}
         </div>
         <div class="${originalClass}">${textHtml}</div>
+        ${mediaHtml}
         ${transHtml}
         <div class="post-actions">
           <span class="action-btn action-reply">${ICONS.reply}<span>${formatCount(metrics.reply_count)}</span></span>

@@ -67,7 +67,30 @@ function extractJson(text) {
   if (start === -1 || end === -1 || end <= start) {
     throw new Error('LLM 未返回评分数组');
   }
-  return JSON.parse(clean.slice(start, end + 1));
+  const json = clean.slice(start, end + 1);
+  try {
+    return JSON.parse(json);
+  } catch (parseError) {
+    // 某些兼容 OpenAI 的模型会在中文理由里输出未转义的引号。
+    // 仍可安全提取 id 与 score，避免一条格式问题让整批评分失效。
+    const results = [];
+    const parts = json.split(/\{(?=\s*"id"\s*:)/);
+    for (const part of parts) {
+      const id = part.match(/"id"\s*:\s*"([^"]+)"/)?.[1];
+      const score = part.match(/"score"\s*:\s*(\d{1,3})/)?.[1];
+      if (!id || score == null) continue;
+      const category = part.match(/"category"\s*:\s*"([^"]+)"/)?.[1];
+      results.push({
+        id,
+        score: Number(score),
+        category,
+        reasons: ['大模型评估'],
+        summary: '',
+      });
+    }
+    if (results.length > 0) return results;
+    throw parseError;
+  }
 }
 
 function buildPrompt(items) {
