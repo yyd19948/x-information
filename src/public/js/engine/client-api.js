@@ -87,4 +87,11 @@ async function fetchStatus() {
   return { hasApiKey: false, pollIntervalSec: 180, xMode: 'discover', xLoggedIn: false };
 }
 
-window.XClientApi = { fetchTweets, fetchCategories, fetchStatus, processTweetsLocally };
+async function fetchReplies(id) {
+  const res = await fetch(`api/replies?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
+  const data = await res.json();
+  if (!res.ok || data.error) throw new Error(data.error || '评论加载失败');
+  return data.replies || [];
+}
+
+window.XClientApi = { fetchTweets, fetchCategories, fetchStatus, fetchReplies, processTweetsLocally };

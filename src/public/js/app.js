@@ -170,6 +170,30 @@ function renderMedia(tweet) {
   return `<div class="post-media post-media-${media.length}">${cells}</div>`;
 }
 
+function renderReplies(replies) {
+  if (replies.length === 0) {
+    return '<section class="post-replies"><div class="post-replies-empty">暂无可显示的评论</div></section>';
+  }
+  const items = replies.map((reply) => {
+    const author = normalizeAuthor(reply);
+    const avatar = avatarColor(author.handle);
+    return `
+      <article class="reply-item">
+        <div class="reply-avatar" style="background:${avatar}">${escapeHtml((author.name || '?')[0].toUpperCase())}</div>
+        <div class="reply-body">
+          <div class="reply-header">
+            <span class="reply-name">${escapeHtml(author.name)}</span>
+            <span class="reply-handle">@${escapeHtml(author.handle)}</span>
+            <span class="post-dot">·</span>
+            <span class="post-time">${formatTime(reply.created_at)}</span>
+          </div>
+          <div class="reply-text">${linkify(escapeHtml(reply.text))}</div>
+        </div>
+      </article>`;
+  }).join('');
+  return `<section class="post-replies"><div class="post-replies-title">评论 · ${replies.length}</div>${items}</section>`;
+}
+
 function renderTweet(tweet, isNew) {
   const author = normalizeAuthor(tweet);
   const initial = (author.name || '?')[0].toUpperCase();
@@ -210,7 +234,9 @@ function renderTweet(tweet, isNew) {
         ${mediaHtml}
         ${transHtml}
         <div class="post-actions">
-          <span class="action-btn action-reply">${ICONS.reply}<span>${formatCount(metrics.reply_count)}</span></span>
+          ${src === 'x'
+            ? `<button type="button" class="action-btn action-reply action-load-replies" data-id="${tweet.id}">${ICONS.reply}<span>${formatCount(metrics.reply_count)}</span></button>`
+            : `<span class="action-btn action-reply">${ICONS.reply}<span>${formatCount(metrics.reply_count)}</span></span>`}
           <span class="action-btn action-retweet">${ICONS.retweet}<span>${formatCount(metrics.retweet_count)}</span></span>
           <span class="action-btn action-like">${ICONS.like}<span>${formatCount(metrics.like_count)}</span></span>
           ${url !== '#' ? `<a class="action-btn action-share" href="${escapeHtml(url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ICONS.share}</a>` : ''}
@@ -346,6 +372,13 @@ function renderFeed(highlightNew = false) {
 
 function bindPostClicks() {
   $('#feed').addEventListener('click', (e) => {
+    const repliesButton = e.target.closest('.action-load-replies');
+    if (repliesButton) {
+      e.stopPropagation();
+      loadReplies(repliesButton);
+      return;
+    }
+
     const toggle = e.target.closest('.btn-toggle-original');
     if (toggle) {
       e.stopPropagation();
@@ -362,6 +395,33 @@ function bindPostClicks() {
     const url = post.dataset.url;
     if (url && url !== '#') window.open(url, '_blank', 'noopener');
   });
+}
+
+async function loadReplies(button) {
+  const post = button.closest('.post');
+  if (!post || button.disabled) return;
+  const existing = post.querySelector('.post-replies');
+  if (existing) {
+    existing.remove();
+    button.classList.remove('is-active');
+    return;
+  }
+
+  button.disabled = true;
+  button.classList.add('is-loading');
+  try {
+    const replies = await window.XClientApi.fetchReplies(button.dataset.id);
+    const container = document.createElement('div');
+    container.innerHTML = renderReplies(replies);
+    const section = container.firstElementChild;
+    post.querySelector('.post-actions')?.insertAdjacentElement('afterend', section);
+    button.classList.add('is-active');
+  } catch (err) {
+    showToast(`评论加载失败：${err.message}`);
+  } finally {
+    button.disabled = false;
+    button.classList.remove('is-loading');
+  }
 }
 
 const translateQueue = new Set();

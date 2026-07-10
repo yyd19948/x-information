@@ -10,6 +10,7 @@ const FALLBACK = {
   HomeTimeline: 'edseUwk9sP5Phz__9TIRnA',
   HomeLatestTimeline: '9zyydSchl0D8K5k6P5bTWA',
 };
+const TARGET_OPERATIONS = new Set(['HomeTimeline', 'HomeLatestTimeline', 'TweetDetail']);
 
 function httpsGet(url) {
   return new Promise((resolve, reject) => {
@@ -61,10 +62,8 @@ function extractIdsFromJs(js) {
     while ((m = re.exec(js))) {
       const a = m[1];
       const b = m[2];
-      if (a.includes('Timeline') || b.includes('Timeline')) {
-        if (a.includes('Timeline')) ids[a] = b;
-        else ids[b] = a;
-      }
+      if (TARGET_OPERATIONS.has(a)) ids[a] = b;
+      if (TARGET_OPERATIONS.has(b)) ids[b] = a;
     }
   }
   return ids;

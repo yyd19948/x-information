@@ -36,6 +36,7 @@ const FEATURES_HOME = {
 };
 
 let forYouCache = { ts: 0, query: '', data: [] };
+const repliesCache = new Map();
 
 function isFresh(iso) {
   return Date.now() - new Date(iso).getTime() <= X_MAX_AGE_MS;
@@ -155,6 +156,33 @@ function extractFromHomeTimeline(data) {
   return tweets;
 }
 
+function extractReplyResults(data, focalTweetId) {
+  const instructions = data?.data?.threaded_conversation_with_injections_v2?.instructions
+    || data?.data?.threaded_conversation_with_injections?.instructions
+    || [];
+  const replies = [];
+  const seen = new Set();
+
+  for (const instruction of instructions) {
+    for (const entry of instruction.entries || []) {
+      const itemContents = [
+        entry?.content?.itemContent,
+        ...(entry?.content?.items || []).map((item) => item?.item?.itemContent || item?.itemContent),
+      ].filter(Boolean);
+
+      for (const itemContent of itemContents) {
+        const result = itemContent?.tweet_results?.result;
+        const parsed = result ? parseTweetResult(result) : null;
+        if (!parsed || parsed.id === `x-${focalTweetId}` || seen.has(parsed.id)) continue;
+        seen.add(parsed.id);
+        replies.push(parsed);
+        if (replies.length >= 20) return replies;
+      }
+    }
+  }
+  return replies;
+}
+
 async function fetchHomeTimelineOnce(session, count = 40) {
   let queryId = await getQueryId('HomeTimeline');
   const variables = {
@@ -191,6 +219,51 @@ async function fetchHomeTimelineOnce(session, count = 40) {
   return extractFromHomeTimeline(json);
 }
 
+async function fetchTweetReplies(tweetId) {
+  if (!isLoggedIn()) throw new Error('未找到本地 X 登录凭证');
+  const id = String(tweetId || '').replace(/^x-/, '');
+  if (!/^\d+$/.test(id)) throw new Error('无效的帖子 ID');
+
+  const cached = repliesCache.get(id);
+  if (cached && Date.now() - cached.ts < X_CACHE_MS) return cached.data;
+
+  const session = getSession();
+  let queryId = await getQueryId('TweetDetail');
+  if (!queryId) throw new Error('无法获取 X 评论查询配置，请稍后重试');
+
+  const variables = {
+    focalTweetId: id,
+    referrer: 'tweet',
+    with_rux_injections: false,
+    includePromotedContent: false,
+    withCommunity: true,
+    withQuickPromoteEligibilityTweetFields: true,
+    withBirdwatchNotes: true,
+    withVoice: true,
+  };
+  let url = gqlUrl(queryId, 'TweetDetail', variables, FEATURES_HOME);
+  let { status, body } = await authRequest(url, session);
+
+  if (status === 404) {
+    const ids = await refreshQueryIds();
+    queryId = ids.TweetDetail || queryId;
+    url = gqlUrl(queryId, 'TweetDetail', variables, FEATURES_HOME);
+    ({ status, body } = await authRequest(url, session));
+  }
+  if (status === 401 || status === 403) {
+    throw new Error('X 登录已失效，请更新本地 x-session.local.json');
+  }
+  if (status !== 200) throw new Error(`X 评论请求失败 (${status})`);
+
+  const json = JSON.parse(body);
+  if (json.errors?.length) {
+    throw new Error(json.errors.map((error) => error.message).join('; ') || 'X 评论请求失败');
+  }
+  const replies = extractReplyResults(json, id);
+  repliesCache.set(id, { ts: Date.now(), data: replies });
+  return replies;
+}
+
 async function fetchForYouX(userQuery = '') {
   if (getXMode() !== 'foryou' || !isLoggedIn()) return [];
 
@@ -216,6 +289,7 @@ async function fetchForYouX(userQuery = '') {
 module.exports = {
   fetchForYouX,
   fetchHomeTimelineOnce,
+  fetchTweetReplies,
   isLoggedIn,
   getXMode,
   X_MAX_AGE_MS,

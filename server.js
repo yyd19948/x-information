@@ -7,6 +7,7 @@ const { getCategories } = require('./src/services/classifier');
 const { translateOne } = require('./src/services/translate');
 const { getStatus } = require('./src/services/x-session');
 const { isConfigured: isLlmConfigured } = require('./src/services/llm-scorer');
+const { fetchTweetReplies } = require('./src/services/x-for-you');
 
 loadEnv(path.join(__dirname, '.env'));
 
@@ -94,6 +95,17 @@ async function handleApi(res, pathname, query, req) {
         return;
       }
       sendJson(res, 200, result);
+    } catch (err) {
+      sendJson(res, 500, { error: err.message });
+    }
+    return;
+  }
+
+  if (pathname === '/api/replies') {
+    try {
+      const id = query.get('id') || '';
+      const replies = await fetchTweetReplies(id);
+      sendJson(res, 200, { replies });
     } catch (err) {
       sendJson(res, 500, { error: err.message });
     }
