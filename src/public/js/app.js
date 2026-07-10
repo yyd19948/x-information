@@ -5,9 +5,12 @@ const state = {
   category: 'all',
   feedSource: 'all',
   minScore: 28,
+  fetchLimit: 100,
   query: '',
   allTweets: [],
   meta: null,
+  xMode: 'discover',
+  xLoggedIn: false,
   seenIds: new Set(),
   pollTimer: null,
   pollIntervalSec: 180,
@@ -37,7 +40,7 @@ const ICONS = {
 };
 
 function getFilteredTweets() {
-  let list = state.allTweets;
+  let list = state.allTweets.filter((t) => (t.infoScore ?? 0) >= state.minScore);
   if (state.feedSource !== 'all') {
     list = list.filter((t) => t.feedSource === state.feedSource);
   }
@@ -197,6 +200,7 @@ function renderTweet(tweet, isNew) {
         </div>
         <div class="post-meta">
           <span class="meta-chip meta-score ${scoreClass}">${tweet.infoScore} 分</span>
+          ${tweet.scoreSource === 'llm' ? '<span class="meta-chip">AI 评分</span>' : ''}
           <span class="meta-chip meta-category" style="color:${catColor}">${escapeHtml(tweet.category?.label || '')}</span>
           ${reasons}
         </div>
@@ -207,13 +211,21 @@ function renderTweet(tweet, isNew) {
 
 function updateSourceBadge(meta) {
   const badge = $('#sourceBadge');
+  const stats = $('#filterStats');
   const banner = $('#demoBanner');
   if (!badge || !meta) return;
 
   if (meta.source === 'feeds') {
     const bd = meta.breakdown;
     const parts = bd ? `HN ${bd.hackernews || 0} · Reddit ${bd.reddit || 0} · 新闻 ${bd.news || 0} · X ${bd.x || 0}` : '';
-    badge.textContent = parts || '多源实时';
+    const xMode = meta.xMode || state.xMode;
+    const xLabel = xMode === 'foryou'
+      ? (meta.xLoggedIn ? ' · X 为你推荐' : ' · X 为你推荐(未登录)')
+      : '';
+    const scoringLabel = meta.llmScoring
+      ? ' · 大模型评分'
+      : (meta.llmConfigured ? ' · 大模型评分待重试' : ' · 规则评分');
+    badge.textContent = (parts || '多源实时') + xLabel + scoringLabel;
     badge.className = 'source-badge api';
     if (banner) banner.classList.add('hidden');
   } else if (meta.source === 'demo') {
@@ -223,6 +235,17 @@ function updateSourceBadge(meta) {
   } else {
     badge.textContent = '加载中';
     badge.className = 'source-badge';
+  }
+
+  if (stats) {
+    const shown = getFilteredTweets().length;
+    const scored = meta.scoredTotal ?? state.allTweets.length;
+    const raw = meta.rawTotal;
+    const parts = [];
+    if (raw != null) parts.push(`采集 ${raw} 条`);
+    if (scored != null) parts.push(`评分 ${scored} 条`);
+    parts.push(`显示 ${shown} 条`);
+    stats.textContent = parts.join(' · ');
   }
 }
 
@@ -265,12 +288,14 @@ function selectFeedSource(id) {
   state.feedSource = id;
   setActiveTab('.tab-source', 'feed', id);
   renderFeed(false);
+  updateSourceBadge(state.meta);
 }
 
 function selectCategory(id) {
   state.category = id;
   setActiveTab('#categoryTabs .tab', 'category', id);
   renderFeed(false);
+  updateSourceBadge(state.meta);
 }
 
 function renderFeed(highlightNew = false) {
@@ -278,7 +303,13 @@ function renderFeed(highlightNew = false) {
   const tweets = getFilteredTweets();
 
   if (tweets.length === 0) {
-    feed.innerHTML = '<div class="empty">暂无内容，试试切换来源/分类，或降低信息分</div>';
+    const hints = [];
+    if (state.minScore > 15) hints.push('降低信息分');
+    if (state.feedSource !== 'all') hints.push('切换「全部」来源');
+    if (state.category !== 'all') hints.push('切换「全部」分类');
+    const hint = hints.length ? `，试试${hints.join('或')}` : '';
+    feed.innerHTML = `<div class="empty">暂无符合筛选条件的内容${hint}</div>`;
+    updateSourceBadge(state.meta);
     return;
   }
 
@@ -392,7 +423,7 @@ async function fetchTweets({ silent = false, resetSeen = false, incremental = fa
   const refreshBtn = $('#refreshBtn');
 
   if (!silent) {
-    feed.innerHTML = '<div class="loading">正在拉取并过滤内容，约需 30–60 秒…</div>';
+    feed.innerHTML = '<div class="loading">正在拉取多源内容并评分，约需 20–40 秒…</div>';
   }
 
   if (resetSeen) state.seenIds.clear();
@@ -402,8 +433,7 @@ async function fetchTweets({ silent = false, resetSeen = false, incremental = fa
   try {
     const data = await window.XClientApi.fetchTweets({
       q: state.query,
-      minScore: state.minScore,
-      limit: 200,
+      limit: state.fetchLimit,
       since_id: sinceId || '',
     });
 
@@ -428,6 +458,8 @@ async function fetchTweets({ silent = false, resetSeen = false, incremental = fa
     }
 
     state.meta = data.meta;
+    if (data.meta?.xMode) state.xMode = data.meta.xMode;
+    if (data.meta?.xLoggedIn != null) state.xLoggedIn = data.meta.xLoggedIn;
 
     updateSourceBadge(state.meta);
     updateLastRefreshed(state.meta.updatedAt, newCount);
@@ -475,9 +507,32 @@ async function loadCategories() {
   }
 }
 
+function applyXStatus(status) {
+  if (!status) return;
+  if (status.pollIntervalSec) state.pollIntervalSec = status.pollIntervalSec;
+  if (status.xMode) state.xMode = status.xMode;
+  if (status.xLoggedIn != null) state.xLoggedIn = status.xLoggedIn;
+
+  const note = $('#xSessionNote');
+  if (note) {
+    if (state.xMode === 'foryou' && state.xLoggedIn) {
+      note.textContent = 'X 已登录：正在读取本地 x-session.local.json 中的「为你推荐」凭证';
+      note.className = 'x-session-note ok';
+    } else if (state.xMode === 'foryou') {
+      note.textContent = '未找到本地 X 凭证：请在 x-session.local.json 配置 authToken 和 ct0';
+      note.className = 'x-session-note';
+    } else {
+      note.textContent = '当前为关键词发现模式';
+      note.className = 'x-session-note';
+    }
+  }
+}
+
 function init() {
   const slider = $('#scoreSlider');
   const scoreValue = $('#scoreValue');
+  const limitSlider = $('#limitSlider');
+  const limitValue = $('#limitValue');
   const queryInput = $('#queryInput');
 
   bindPostClicks();
@@ -497,9 +552,20 @@ function init() {
   slider.addEventListener('input', () => {
     state.minScore = parseInt(slider.value, 10);
     scoreValue.textContent = slider.value;
+    renderFeed(false);
+    updateSourceBadge(state.meta);
   });
 
   slider.addEventListener('change', () => {
+    showToast(`信息分 ≥ ${state.minScore}`);
+  });
+
+  limitSlider.addEventListener('input', () => {
+    state.fetchLimit = parseInt(limitSlider.value, 10);
+    limitValue.textContent = limitSlider.value;
+  });
+
+  limitSlider.addEventListener('change', () => {
     state.seenIds.clear();
     fetchTweets({ resetSeen: true });
   });
@@ -523,7 +589,12 @@ function init() {
   });
 
   window.XClientApi.fetchStatus().then((status) => {
-    if (status.pollIntervalSec) state.pollIntervalSec = status.pollIntervalSec;
+    if (status.fetchLimit) {
+      state.fetchLimit = status.fetchLimit;
+      limitSlider.value = state.fetchLimit;
+      limitValue.textContent = state.fetchLimit;
+    }
+    applyXStatus(status);
   });
 
   loadCategories().then(() => fetchTweets());

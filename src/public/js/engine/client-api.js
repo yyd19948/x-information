@@ -1,10 +1,19 @@
-function processTweetsLocally({ minScore }) {
-  const { filterTweets } = window.XFilter;
+function processTweetsLocally() {
+  const { scoreTweet } = window.XFilter;
   const { classify } = window.XClassifier;
   const raw = window.XDemoData.tweets;
 
-  return filterTweets(raw, minScore)
-    .map((tweet) => ({ ...tweet, category: classify(tweet.text) }))
+  return raw
+    .map((tweet) => {
+      const { score, reasons } = scoreTweet(tweet);
+      return {
+        ...tweet,
+        feedSource: tweet.feedSource || 'x',
+        infoScore: score,
+        scoreReasons: reasons,
+        category: classify(tweet.text),
+      };
+    })
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 }
 
@@ -34,11 +43,14 @@ async function fetchTweets(params) {
   } catch (err) {
     // 仅 GitHub Pages 等纯静态环境降级到演示数据
     if (isStaticHost()) {
-      const tweets = processTweetsLocally(params);
+      const tweets = processTweetsLocally();
       return {
         tweets,
         meta: {
           source: 'demo',
+          rawTotal: window.XDemoData.tweets.length,
+          scoredTotal: tweets.length,
+          breakdown: { hackernews: 2, reddit: 1, news: 2, x: 5 },
           updatedAt: new Date().toISOString(),
           hasApiKey: false,
           pollIntervalSec: 180,
@@ -46,7 +58,7 @@ async function fetchTweets(params) {
         },
       };
     }
-    throw err;
+    throw new Error('无法连接 API。请先运行 node server.js，然后访问 http://localhost:3000');
   }
 }
 
@@ -72,7 +84,7 @@ async function fetchStatus() {
   } catch {
     /* fall through */
   }
-  return { hasApiKey: false, pollIntervalSec: 180 };
+  return { hasApiKey: false, pollIntervalSec: 180, xMode: 'discover', xLoggedIn: false };
 }
 
 window.XClientApi = { fetchTweets, fetchCategories, fetchStatus, processTweetsLocally };

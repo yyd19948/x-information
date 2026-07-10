@@ -4,6 +4,9 @@ const { scoreTweet } = require('./filter');
 const { classify } = require('./classifier');
 const { translateItems } = require('./translate');
 const { fetchAllX, X_MAX_AGE_MS } = require('./x-feed');
+const { fetchForYouX } = require('./x-for-you');
+const { getXMode, isLoggedIn } = require('./x-session');
+const { isConfigured: isLlmConfigured, scoreTweetsWithLlm } = require('./llm-scorer');
 
 const UA = 'x-information-filter/1.0 (info aggregator; contact: github.com/yyd19948/x-information)';
 const REDDIT_SUBS = ['technology', 'startups', 'stocks', 'investing', 'artificial', 'programming', 'MachineLearning', 'SaaS', 'wallstreetbets', 'Futurology', 'economics', 'worldnews'];
@@ -220,6 +223,13 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+async function fetchXSource(query, contextTexts) {
+  if (getXMode() === 'foryou' && isLoggedIn()) {
+    return fetchForYouX(query || '');
+  }
+  return fetchAllX(query || '', contextTexts);
+}
+
 async function fetchAllReddit() {
   const batches = [];
   for (const sub of REDDIT_SUBS) {
@@ -246,7 +256,7 @@ async function fetchAllSources(query) {
     ...newsBatches.flat(),
   ].map((item) => item.text);
 
-  const xTweets = await fetchAllX(query || '', contextTexts).catch(() => []);
+  const xTweets = await fetchXSource(query || '', contextTexts).catch(() => []);
 
   const batches = [hn, ...redditBatches, ...newsBatches, xTweets];
   const seen = new Map();
@@ -261,49 +271,50 @@ async function fetchAllSources(query) {
   return [...seen.values()].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 }
 
-function enrichTweets(tweets, minScore) {
+function scoreOneTweet(tweet) {
+  const { score, reasons } = scoreTweet(tweet);
+  let infoScore = score;
+  const scoreReasons = [...reasons];
+  if (tweet.feedSource === 'news') {
+    infoScore = Math.min(100, Math.max(infoScore + 18, 40));
+    scoreReasons.push('新闻源');
+  }
+  if (tweet.feedSource === 'hackernews') {
+    infoScore = Math.min(100, Math.max(infoScore + 18, 42));
+    scoreReasons.push('HN');
+  }
+  if (tweet.feedSource === 'reddit') {
+    infoScore = Math.min(100, Math.max(infoScore + 22, 45));
+    scoreReasons.push('Reddit');
+  }
+  if (tweet.feedSource === 'x') {
+    infoScore = Math.min(100, Math.max(infoScore + 20, 50));
+    scoreReasons.push('X');
+    const likes = tweet.public_metrics?.like_count || 0;
+    if (likes >= 1000) {
+      infoScore = Math.min(100, infoScore + 8);
+      scoreReasons.push('高互动');
+    }
+  }
+  const ageH = (Date.now() - new Date(tweet.created_at)) / 3600000;
+  if (ageH <= 6) {
+    infoScore = Math.min(100, infoScore + 10);
+    scoreReasons.push('6小时内');
+  } else if (ageH <= 24) {
+    infoScore = Math.min(100, infoScore + 6);
+    scoreReasons.push('24小时内');
+  }
+  return { ...tweet, infoScore, scoreReasons, category: classify(tweet.text) };
+}
+
+function enrichTweets(tweets) {
   return tweets
-    .map((tweet) => {
-      const { score, reasons } = scoreTweet(tweet);
-      let infoScore = score;
-      const scoreReasons = [...reasons];
-      if (tweet.feedSource === 'news') {
-        infoScore = Math.min(100, Math.max(infoScore + 18, 40));
-        scoreReasons.push('新闻源');
-      }
-      if (tweet.feedSource === 'hackernews') {
-        infoScore = Math.min(100, Math.max(infoScore + 18, 42));
-        scoreReasons.push('HN');
-      }
-      if (tweet.feedSource === 'reddit') {
-        infoScore = Math.min(100, Math.max(infoScore + 22, 45));
-        scoreReasons.push('Reddit');
-      }
-      if (tweet.feedSource === 'x') {
-        infoScore = Math.min(100, Math.max(infoScore + 20, 50));
-        scoreReasons.push('X');
-        const likes = tweet.public_metrics?.like_count || 0;
-        if (likes >= 1000) {
-          infoScore = Math.min(100, infoScore + 8);
-          scoreReasons.push('高互动');
-        }
-      }
-      const ageH = (Date.now() - new Date(tweet.created_at)) / 3600000;
-      if (ageH <= 6) {
-        infoScore = Math.min(100, infoScore + 10);
-        scoreReasons.push('6小时内');
-      } else if (ageH <= 24) {
-        infoScore = Math.min(100, infoScore + 6);
-        scoreReasons.push('24小时内');
-      }
-      return { ...tweet, infoScore, scoreReasons, category: classify(tweet.text) };
-    })
-    .filter((t) => t.infoScore >= minScore)
+    .map(scoreOneTweet)
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 }
 
-let rawCache = { ts: 0, data: [] };
-let resultCache = { key: '', ts: 0, result: null };
+let rawCache = { ts: 0, query: '', data: [] };
+let enrichedCache = { ts: 0, query: '', rawTotal: 0, items: [] };
 const CACHE_MS = 90 * 1000;
 
 async function fetchAllSourcesCached(query) {
@@ -316,30 +327,45 @@ async function fetchAllSourcesCached(query) {
   return data;
 }
 
-async function getFilteredTweets({ query, limit, minScore }) {
-  const cacheKey = `${query || ''}|${minScore}|${limit || 100}`;
-  if (resultCache.result && resultCache.key === cacheKey && Date.now() - resultCache.ts < CACHE_MS) {
-    return resultCache.result;
+async function getEnrichedCached(query) {
+  const q = query || '';
+  if (
+    enrichedCache.items.length > 0
+    && enrichedCache.query === q
+    && Date.now() - enrichedCache.ts < CACHE_MS
+  ) {
+    return enrichedCache;
   }
 
-  let tweets = await fetchAllSourcesCached(query || '');
+  const raw = await fetchAllSourcesCached(q);
+  const items = enrichTweets(raw);
+  enrichedCache = { ts: Date.now(), query: q, rawTotal: raw.length, items };
+  return enrichedCache;
+}
+
+async function getFilteredTweets({ query, limit }) {
+  const { rawTotal, items } = await getEnrichedCached(query || '');
+
+  const llmScored = await scoreTweetsWithLlm(items);
+  let tweets = llmScored.items;
   if (limit && tweets.length > limit) tweets = tweets.slice(0, limit);
 
-  let enriched = enrichTweets(tweets, minScore);
-  enriched = await translateItems(enriched, 60);
+  // 翻译改由前端按需请求，避免阻塞首屏
+  tweets = await translateItems(tweets, 12);
 
-  const result = {
-    tweets: enriched,
+  return {
+    tweets,
     source: 'feeds',
-    total: tweets.length,
-    filtered: enriched.length,
+    rawTotal,
+    scoredTotal: items.length,
+    llmScoring: llmScored.used,
+    llmConfigured: isLlmConfigured(),
+    llmError: llmScored.error,
     incremental: false,
     feeds: ['Hacker News', 'Reddit', 'Google News', 'X'],
-    breakdown: countBySource(enriched),
+    breakdown: countBySource(items),
     maxAgeHours: MAX_AGE_MS / 3600000,
   };
-  resultCache = { key: cacheKey, ts: Date.now(), result };
-  return result;
 }
 
 function countBySource(items) {

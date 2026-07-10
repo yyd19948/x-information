@@ -5,6 +5,8 @@ const { URL } = require('url');
 const { getFilteredTweets } = require('./src/services/sources');
 const { getCategories } = require('./src/services/classifier');
 const { translateOne } = require('./src/services/translate');
+const { getStatus } = require('./src/services/x-session');
+const { isConfigured: isLlmConfigured } = require('./src/services/llm-scorer');
 
 loadEnv(path.join(__dirname, '.env'));
 
@@ -61,7 +63,7 @@ function serveStatic(req, res) {
   });
 }
 
-async function handleApi(res, pathname, query) {
+async function handleApi(res, pathname, query, req) {
   if (pathname === '/api/categories') {
     sendJson(res, 200, { categories: getCategories() });
     return;
@@ -72,6 +74,9 @@ async function handleApi(res, pathname, query) {
       source: 'feeds',
       feeds: ['Hacker News', 'Reddit', 'Google News', 'X'],
       pollIntervalSec: parseInt(process.env.POLL_INTERVAL_SEC, 10) || 60,
+      fetchLimit: parseInt(process.env.FETCH_LIMIT, 10) || 100,
+      llmConfigured: isLlmConfigured(),
+      ...getStatus(),
     });
     return;
   }
@@ -102,7 +107,7 @@ async function handleApi(res, pathname, query) {
       const limit = parseInt(query.get('limit'), 10) || parseInt(process.env.FETCH_LIMIT, 10) || 200;
       const category = query.get('category') || 'all';
 
-      const result = await getFilteredTweets({ query: q, limit, minScore });
+      const result = await getFilteredTweets({ query: q, limit });
       let tweets = result.tweets;
       if (category !== 'all') {
         tweets = tweets.filter((t) => t.category.id === category);
@@ -114,9 +119,15 @@ async function handleApi(res, pathname, query) {
           source: result.source,
           feeds: result.feeds,
           breakdown: result.breakdown,
+          rawTotal: result.rawTotal,
+          scoredTotal: result.scoredTotal,
+          llmScoring: result.llmScoring,
+          llmConfigured: result.llmConfigured,
+          llmError: result.llmError,
           updatedAt: new Date().toISOString(),
           pollIntervalSec: parseInt(process.env.POLL_INTERVAL_SEC, 10) || 60,
           maxAgeHours: result.maxAgeHours,
+          ...getStatus(),
         },
       });
     } catch (err) {
@@ -131,13 +142,21 @@ async function handleApi(res, pathname, query) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   if (url.pathname.startsWith('/api/')) {
-    await handleApi(res, url.pathname, url.searchParams);
+    await handleApi(res, url.pathname, url.searchParams, req);
     return;
   }
   serveStatic(req, res);
 });
 
 server.listen(PORT, () => {
+  const xStatus = getStatus();
   console.log(`\n  信息过滤器已启动: http://localhost:${PORT}`);
-  console.log('  数据源: Hacker News + Reddit + Google News + X（免费）\n');
+  console.log('  数据源: Hacker News + Reddit + Google News + X');
+  if (xStatus.xMode === 'foryou' && xStatus.xLoggedIn) {
+    console.log('  X 模式: 为你推荐（已登录）\n');
+  } else if (xStatus.xMode === 'foryou') {
+    console.log('  X 模式: 为你推荐（未登录，请在页面配置 Cookie）\n');
+  } else {
+    console.log('  X 模式: 关键词发现\n');
+  }
 });

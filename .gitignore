@@ -1,5 +1,7 @@
 node_modules/
 .env
+x-session.local.json
+x-query-ids.local.json
 .DS_Store
 *.log
 Thumbs.db

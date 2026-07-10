@@ -26,6 +26,7 @@
       </div>
       <div class="status-bar">
         <span class="source-badge" id="sourceBadge">加载中…</span>
+        <span class="filter-stats" id="filterStats"></span>
       </div>
     </header>
 
@@ -46,7 +47,14 @@
           <input type="range" id="scoreSlider" min="15" max="70" value="28" />
           <output id="scoreValue">28</output>
         </label>
+        <label class="score-filter">
+          <span>展示条数</span>
+          <input type="range" id="limitSlider" min="20" max="200" step="10" value="100" />
+          <output id="limitValue">100</output>
+        </label>
       </div>
+
+      <p class="x-session-note" id="xSessionNote">X 登录凭证从本地 x-session.local.json 读取</p>
 
       <div class="source-tabs" id="sourceTabs">
         <button class="tab tab-source active" type="button" data-feed="all">全部</button>
